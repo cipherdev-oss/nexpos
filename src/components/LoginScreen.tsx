@@ -1,6 +1,13 @@
 import React, { useState } from 'react';
 import { Button, Card, Input } from './UI';
-import { signInWithGoogle, signInWithGithub, signInWithEmailAndPassword, createUserWithEmailAndPassword } from '../lib/firebase';
+import {
+  signInWithGoogle,
+  signInWithGithub,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
+  auth,
+} from '../lib/firebase';
 import { LogIn, Terminal, Mail, Lock, Github, UserPlus, Fingerprint } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -40,7 +47,6 @@ export function LoginScreen() {
     setLoading(true);
     setError(null);
     setErrorInfo(null);
-    const { auth, signInWithEmailAndPassword, createUserWithEmailAndPassword } = await import('../lib/firebase');
     try {
       if (mode === 'login') {
         await signInWithEmailAndPassword(auth, email, password);
@@ -78,7 +84,6 @@ export function LoginScreen() {
       return;
     }
     setLoading(true);
-    const { auth, sendPasswordResetEmail } = await import('../lib/firebase');
     try {
       await sendPasswordResetEmail(auth, email);
       alert('Reset protocol initiated. Check your uplink (email).');

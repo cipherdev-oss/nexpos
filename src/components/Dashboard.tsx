@@ -1,16 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { motion } from 'motion/react';
 import { useAuth } from '../lib/AuthContext';
 import { db, handleFirestoreError, OperationType, Sale } from '../lib/firebase';
-import { collection, query, onSnapshot, orderBy, limit, where, Timestamp } from 'firebase/firestore';
-import { Card, MonospaceValue, cn, formatCurrency } from './UI';
+import { summarizeSales } from '../lib/salesSummary';
+import { collection, query, onSnapshot, orderBy, where, Timestamp } from 'firebase/firestore';
+import { Card, cn, formatCurrency } from './UI';
 import { 
   TrendingUp, 
-  Users, 
-  Package, 
   DollarSign, 
   ArrowUpRight, 
-  Clock,
   Activity,
   History,
   ShoppingCart,
@@ -25,19 +23,15 @@ import {
   YAxis, 
   CartesianGrid, 
   Tooltip, 
-  ResponsiveContainer,
-  BarChart,
-  Bar
+   ResponsiveContainer
 } from 'recharts';
-import { format, subDays, startOfDay } from 'date-fns';
+import { format, subDays } from 'date-fns';
 import { useNavigate } from 'react-router-dom';
 
 export function Dashboard() {
   const navigate = useNavigate();
   const { org, profile, nukeEverything } = useAuth();
   const [sales, setSales] = useState<Sale[]>([]);
-  const [recentSales, setRecentSales] = useState<Sale[]>([]);
-  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (!org?.id) return;
@@ -53,8 +47,6 @@ export function Dashboard() {
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const data = snapshot.docs.map(doc => ({ ...doc.data() as Sale, id: doc.id }));
       setSales(data);
-      setRecentSales(data.slice(0, 5));
-      setLoading(false);
     }, (error) => {
       handleFirestoreError(error, OperationType.LIST, `orgs/${org.id}/sales`);
     });
@@ -62,55 +54,11 @@ export function Dashboard() {
     return unsubscribe;
   }, [org?.id]);
 
-  // Aggregate data for chart
-  const getChartData = () => {
-    const dailyMap: Record<string, number> = {};
-    for (let i = 6; i >= 0; i--) {
-      const date = format(subDays(new Date(), i), 'MMM dd');
-      dailyMap[date] = 0;
-    }
-
-    sales.forEach(sale => {
-      if (sale.createdAt && sale.createdAt.toDate) {
-        const date = format(sale.createdAt.toDate(), 'MMM dd');
-        if (dailyMap[date] !== undefined) {
-          const amount = Number(sale.total);
-          if (!isNaN(amount)) {
-            dailyMap[date] += amount;
-          }
-        }
-      }
-    });
-
-    return Object.entries(dailyMap).map(([name, total]) => ({ 
-      name, 
-      total: isNaN(total) ? 0 : total 
-    }));
-  };
-
-  const getTopProfitProducts = () => {
-    const perf: Record<string, { name: string, profit: number, quantity: number }> = {};
-    sales.forEach(sale => {
-      sale.items.forEach(item => {
-        if (!perf[item.productId]) {
-          perf[item.productId] = { name: item.name, profit: 0, quantity: 0 };
-        }
-        perf[item.productId].profit += (item.price - (item.cost || 0)) * item.quantity;
-        perf[item.productId].quantity += item.quantity;
-      });
-    });
-    return Object.values(perf).sort((a, b) => b.profit - a.profit).slice(0, 4);
-  };
-
-  const topProfitProducts = getTopProfitProducts();
-
-  const totalRevenue = sales.reduce((acc, s) => acc + s.total, 0);
-  const totalCost = sales.reduce((acc, s) => {
-    return acc + s.items.reduce((itemAcc, item) => {
-      return itemAcc + (item.cost || 0) * item.quantity;
-    }, 0);
-  }, 0);
-  const totalProfit = totalRevenue - totalCost;
+  const summary = useMemo(() => summarizeSales(sales), [sales]);
+  const topProfitProducts = [...summary.products].sort((a, b) => b.profit - a.profit).slice(0, 4);
+  const totalRevenue = summary.revenue;
+  const totalProfit = totalRevenue - summary.cost;
+  const recentSales = sales.slice(0, 5);
 
   const stats = [
     { 
@@ -143,7 +91,11 @@ export function Dashboard() {
     },
   ];
 
-  const chartData = getChartData();
+  const today = new Date();
+  const chartData = Array.from({ length: 7 }, (_, i) => {
+    const date = subDays(today, 6 - i);
+    return { name: format(date, 'MMM dd'), total: summary.byDay.get(format(date, 'yyyy-MM-dd'))?.total ?? 0 };
+  });
 
   return (
     <div className="space-y-8 pb-12">

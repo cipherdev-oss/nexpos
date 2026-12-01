@@ -5,31 +5,11 @@ import {
   GithubAuthProvider, 
   signInWithPopup, 
   signOut, 
-  onAuthStateChanged, 
-  User,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   sendPasswordResetEmail
 } from 'firebase/auth';
-import { 
-  getFirestore, 
-  doc, 
-  getDoc, 
-  setDoc, 
-  updateDoc, 
-  collection, 
-  query, 
-  where, 
-  getDocs, 
-  addDoc, 
-  onSnapshot,
-  serverTimestamp,
-  Timestamp,
-  orderBy,
-  limit,
-  increment,
-  runTransaction
-} from 'firebase/firestore';
+import { getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);

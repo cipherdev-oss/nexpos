@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import { Suspense, useState, useEffect } from 'react';
 import { useAuth } from '../lib/AuthContext';
 import { logOut } from '../lib/firebase';
 import { getAccentStyles } from '../lib/theme';
@@ -278,7 +278,9 @@ export function MainLayout() {
         </header>
 
         <main className="flex-1 overflow-auto px-6 lg:px-10 pb-10 technical-grid">
-          <Outlet />
+          <Suspense fallback={<p role="status" className="py-24 text-center text-slate-400">Loading page…</p>}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
     </div>

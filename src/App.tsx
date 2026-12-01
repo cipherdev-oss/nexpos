@@ -1,19 +1,18 @@
-import React from 'react';
+import { lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './lib/AuthContext';
 import { LoginScreen } from './components/LoginScreen';
 import { Onboarding } from './components/Onboarding';
 import { MainLayout } from './components/MainLayout';
-import { Dashboard } from './components/Dashboard';
-import { InventoryList } from './components/InventoryList';
-import { POSEngine } from './components/POSEngine';
-import { UserManagement } from './components/UserManagement';
-import { OrgSettings } from './components/OrgSettings';
-import { CategoryManagement } from './components/CategoryManagement';
-import { AuditTrace } from './components/AuditTrace';
-import { Analytics } from './components/Analytics';
 
-import { Settings } from 'lucide-react';
+const Dashboard = lazy(() => import('./components/Dashboard').then(m => ({ default: m.Dashboard })));
+const InventoryList = lazy(() => import('./components/InventoryList').then(m => ({ default: m.InventoryList })));
+const POSEngine = lazy(() => import('./components/POSEngine').then(m => ({ default: m.POSEngine })));
+const UserManagement = lazy(() => import('./components/UserManagement').then(m => ({ default: m.UserManagement })));
+const OrgSettings = lazy(() => import('./components/OrgSettings').then(m => ({ default: m.OrgSettings })));
+const CategoryManagement = lazy(() => import('./components/CategoryManagement').then(m => ({ default: m.CategoryManagement })));
+const AuditTrace = lazy(() => import('./components/AuditTrace').then(m => ({ default: m.AuditTrace })));
+const Analytics = lazy(() => import('./components/Analytics').then(m => ({ default: m.Analytics })));
 
 function AppContent() {
   const { user, profile, org, loading } = useAuth();

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../lib/AuthContext';
 import { db, handleFirestoreError, OperationType, Product, Category, ProductVariant } from '../lib/firebase';
@@ -466,15 +466,14 @@ export function InventoryList() {
     }
   };
 
-  const filteredProducts = products.filter(p => {
-    const matchesSearch = p.name.toLowerCase().includes(search.toLowerCase()) || 
-      p.sku.toLowerCase().includes(search.toLowerCase()) ||
-      p.barcode.toLowerCase().includes(search.toLowerCase());
-    
-    const matchesCategory = categoryFilter === 'all' || p.category === categoryFilter;
-    
-    return matchesSearch && matchesCategory;
-  });
+  const filteredProducts = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return products.filter(p =>
+      (categoryFilter === 'all' || p.category === categoryFilter) &&
+      (!term || p.name.toLowerCase().includes(term) ||
+        p.sku?.toLowerCase().includes(term) || p.barcode?.toLowerCase().includes(term))
+    );
+  }, [products, search, categoryFilter]);
 
   const getPriceRange = (p: Product) => {
     if (!p.variants || p.variants.length === 0) return formatCurrency(p.price, org?.currency);

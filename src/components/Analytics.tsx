@@ -1,19 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { motion } from 'motion/react';
 import { useAuth } from '../lib/AuthContext';
-import { db, handleFirestoreError, OperationType, Sale, Product, Category } from '../lib/firebase';
+import { db, type Sale, type Product } from '../lib/firebase';
+import { summarizeSales } from '../lib/salesSummary';
 import { collection, query, onSnapshot, orderBy, where, Timestamp } from 'firebase/firestore';
 import { Card, MonospaceValue, cn, formatCurrency } from './UI';
-import { 
-  BarChart3, 
-  TrendingUp, 
-  PieChart as PieChartIcon, 
-  Target,
-  ArrowUpRight,
-  ArrowDownRight,
-  Calendar,
-  Filter
-} from 'lucide-react';
 import { 
   AreaChart,
   Area,
@@ -27,26 +18,27 @@ import {
   PieChart,
   Pie,
   Cell,
-  LineChart,
-  Line,
   Legend
 } from 'recharts';
-import { format, subDays, startOfDay, endOfDay } from 'date-fns';
+import { format, subDays } from 'date-fns';
 
 const COLORS = ['#10b981', '#06b6d4', '#6366f1', '#8b5cf6', '#ec4899', '#f43f5e', '#f59e0b'];
 
 export function Analytics() {
   const { org } = useAuth();
-  const [sales, setSales] = useState<Sale[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [sales, setSales] = useState<Sale[] | null>(null);
+  const [products, setProducts] = useState<Product[] | null>(null);
+  const [salesError, setSalesError] = useState(false);
+  const [productsError, setProductsError] = useState(false);
   const [timeRange, setTimeRange] = useState<'7d' | '30d' | '90d'>('30d');
+  const [performanceMetric, setPerformanceMetric] = useState<'total' | 'profit'>('total');
+  const days = parseInt(timeRange, 10);
 
   useEffect(() => {
+    setSales(null);
+    setSalesError(false);
     if (!org?.id) return;
 
-    const days = timeRange === '7d' ? 7 : timeRange === '30d' ? 30 : 90;
     const startDate = subDays(new Date(), days);
 
     const salesQ = query(
@@ -55,122 +47,48 @@ export function Analytics() {
       orderBy('createdAt', 'desc')
     );
 
-    const unsubscribeSales = onSnapshot(salesQ, (snapshot) => {
+    return onSnapshot(salesQ, (snapshot) => {
       setSales(snapshot.docs.map(doc => ({ ...doc.data() as Sale, id: doc.id })));
-    }, (error) => {
-      handleFirestoreError(error, OperationType.LIST, `orgs/${org.id}/sales`);
-    });
+    }, () => setSalesError(true));
+  }, [org?.id, days]);
 
+  useEffect(() => {
+    setProducts(null);
+    setProductsError(false);
+    if (!org?.id) return;
     const productsQ = query(collection(db, 'orgs', org.id, 'products'));
-    const unsubscribeProducts = onSnapshot(productsQ, (snapshot) => {
+    return onSnapshot(productsQ, (snapshot) => {
       setProducts(snapshot.docs.map(doc => ({ ...doc.data() as Product, id: doc.id })));
-    });
+    }, () => setProductsError(true));
+  }, [org?.id]);
 
-    const categoriesQ = query(collection(db, 'orgs', org.id, 'categories'));
-    const unsubscribeCategories = onSnapshot(categoriesQ, (snapshot) => {
-      setCategories(snapshot.docs.map(doc => ({ ...doc.data() as Category, id: doc.id })));
-      setLoading(false);
-    });
-
-    return () => {
-      unsubscribeSales();
-      unsubscribeProducts();
-      unsubscribeCategories();
-    };
-  }, [org?.id, timeRange]);
-
-  const [performanceMetric, setPerformanceMetric] = useState<'total' | 'profit'>('total');
-
-  const getDailyTrendData = () => {
-    const days = timeRange === '7d' ? 7 : timeRange === '30d' ? 30 : 90;
-    const dailyMap: Record<string, { date: string, total: number, profit: number }> = {};
-    
-    for (let i = days - 1; i >= 0; i--) {
-      const d = subDays(new Date(), i);
-      const key = format(d, 'yyyy-MM-dd');
-      dailyMap[key] = {
-        date: format(d, days <= 7 ? 'EEE' : 'MMM dd'),
-        total: 0,
-        profit: 0
-      };
+  const summary = useMemo(() => summarizeSales(sales ?? []), [sales]);
+  const profitRanking = useMemo(() => [...summary.products].sort((a, b) => b.profit - a.profit), [summary]);
+  const categoryDist = useMemo(() => {
+    const categories = new Map((products ?? []).map(p => [p.id, p.category]));
+    const totals = new Map<string, number>();
+    for (const product of summary.products) {
+      const name = categories.get(product.productId) || 'General';
+      totals.set(name, (totals.get(name) ?? 0) + product.total);
     }
+    return Array.from(totals, ([name, value]) => ({ name, value }));
+  }, [products, summary]);
 
-    sales.forEach(sale => {
-      if (sale.createdAt?.toDate) {
-        const key = format(sale.createdAt.toDate(), 'yyyy-MM-dd');
-        if (dailyMap[key]) {
-          dailyMap[key].total += sale.total;
-          const saleProfit = sale.items.reduce((pAcc, i) => pAcc + (i.price - (i.cost || 0)) * i.quantity, 0);
-          dailyMap[key].profit += saleProfit;
-        }
-      }
-    });
+  if (productsError || salesError) return <p role="alert">Couldn’t load analytics. Reload the page to retry.</p>;
+  if (!sales || !products) return <p role="status">Loading analytics…</p>;
 
-    return Object.values(dailyMap);
-  };
-
-  // Insights computations
-  const getProductPerformance = () => {
-    const perf: Record<string, { name: string, quantity: number, total: number, profit: number }> = {};
-    sales.forEach(sale => {
-      sale.items.forEach(item => {
-        if (!perf[item.productId]) {
-          perf[item.productId] = { name: item.name, quantity: 0, total: 0, profit: 0 };
-        }
-        perf[item.productId].quantity += item.quantity;
-        perf[item.productId].total += item.total;
-        perf[item.productId].profit += (item.price - (item.cost || 0)) * item.quantity;
-      });
-    });
-    return Object.values(perf)
-      .sort((a, b) => b[performanceMetric] - a[performanceMetric])
-      .slice(0, 5);
-  };
-
-  const getCategoryDistribution = () => {
-    const dist: Record<string, number> = {};
-    sales.forEach(sale => {
-      sale.items.forEach(item => {
-        // Try to find category from products list
-        const product = products.find(p => p.id === item.productId);
-        const catName = product?.category || 'General';
-        dist[catName] = (dist[catName] || 0) + item.total;
-      });
-    });
-    return Object.entries(dist).map(([name, value]) => ({ name, value }));
-  };
-
-  const getTopProfitProduct = () => {
-    const perf: Record<string, { name: string, quantity: number, total: number, profit: number }> = {};
-    sales.forEach(sale => {
-      sale.items.forEach(item => {
-        if (!perf[item.productId]) {
-          perf[item.productId] = { name: item.name, quantity: 0, total: 0, profit: 0 };
-        }
-        perf[item.productId].quantity += item.quantity;
-        perf[item.productId].total += item.total;
-        perf[item.productId].profit += (item.price - (item.cost || 0)) * item.quantity;
-      });
-    });
-    const sorted = Object.values(perf).sort((a, b) => b.profit - a.profit);
-    return sorted[0] || null;
-  };
-
-  const getPaymentMethodStats = () => {
-    const stats: Record<string, number> = { cash: 0, card: 0 };
-    sales.forEach(sale => {
-      stats[sale.paymentMethod] = (stats[sale.paymentMethod] || 0) + 1;
-    });
-    return Object.entries(stats).map(([name, value]) => ({ name, value }));
-  };
-
-  if (loading) return null;
-
-  const topProducts = getProductPerformance();
-  const categoryDist = getCategoryDistribution();
-  const paymentStats = getPaymentMethodStats();
-  const dailyTrend = getDailyTrendData();
-  const topProfitProduct = getTopProfitProduct();
+  const rankedProducts = performanceMetric === 'profit'
+    ? profitRanking
+    : [...summary.products].sort((a, b) => b.total - a.total);
+  const topProducts = rankedProducts.slice(0, 5);
+  const topProfitProduct = profitRanking[0];
+  const paymentStats = Array.from(summary.payments, ([name, value]) => ({ name, value }));
+  const today = new Date();
+  const dailyTrend = Array.from({ length: days }, (_, i) => {
+    const date = subDays(today, days - 1 - i);
+    const values = summary.byDay.get(format(date, 'yyyy-MM-dd')) ?? { total: 0, profit: 0 };
+    return { date: format(date, days === 7 ? 'EEE' : 'MMM dd'), ...values };
+  });
 
   return (
     <div className="space-y-8 pb-12">
@@ -362,14 +280,11 @@ export function Analytics() {
           <div className="flex flex-wrap items-center gap-6 mb-6">
              <MonospaceValue 
                label="Avg Daily Gross" 
-               value={formatCurrency(sales.reduce((acc, s) => acc + s.total, 0) / (timeRange === '7d' ? 7 : timeRange === '30d' ? 30 : 90), org?.currency)} 
+                value={formatCurrency(summary.revenue / days, org?.currency)}
              />
              <MonospaceValue 
                label="Avg Daily Profit" 
-               value={formatCurrency(sales.reduce((acc, s) => {
-                 const saleProfit = s.items.reduce((pAcc, i) => pAcc + (i.price - (i.cost || 0)) * i.quantity, 0);
-                 return acc + saleProfit;
-               }, 0) / (timeRange === '7d' ? 7 : timeRange === '30d' ? 30 : 90), org?.currency)} 
+                value={formatCurrency(summary.itemProfit / days, org?.currency)}
                className="text-accent"
              />
              <MonospaceValue label="Total Throughput" value={sales.length} />

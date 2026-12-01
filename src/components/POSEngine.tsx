@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useAuth } from '../lib/AuthContext';
 import { db, handleFirestoreError, OperationType, Product, SaleItem, Category, ProductVariant } from '../lib/firebase';
 import { 
@@ -43,6 +43,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ThermalReceipt } from './ThermalReceipt';
+import { filterPOSProducts, findScannedProduct } from '../lib/catalogSearch';
 
 const COUPONS: Record<string, { percent: number; description: string }> = {
   'WELCOME10': { percent: 10, description: '10% Welcome Discount' },
@@ -228,9 +229,9 @@ export function POSEngine() {
           variantId: variant.id,
           variantName: variant.name,
           name: product.name,
-          subCategory: product.subCategory,
+          ...(product.subCategory != null && { subCategory: product.subCategory }),
           price: variant.price,
-          cost: variant.cost,
+          cost: variant.cost ?? 0,
           quantity: 1,
           total: variant.price
         }];
@@ -252,9 +253,9 @@ export function POSEngine() {
         return [...prev, {
           productId: product.id!,
           name: product.name,
-          subCategory: product.subCategory,
+          ...(product.subCategory != null && { subCategory: product.subCategory }),
           price: product.price,
-          cost: product.cost,
+          cost: product.cost ?? 0,
           quantity: 1,
           total: product.price
         }];
@@ -308,36 +309,11 @@ export function POSEngine() {
   };
 
   const addToCartByScan = (searchTerm: string) => {
-    const term = searchTerm.toLowerCase().trim();
-    if (!term) return false;
-
-    // 1) Search nested variants first to see if any matches this barcode or SKU
-    for (const p of products) {
-      if (p.hasVariants && p.variants) {
-        const matchingVar = p.variants.find(v => v.barcode === searchTerm || v.sku.toLowerCase() === term);
-        if (matchingVar) {
-          addToCart(p, matchingVar);
-          setSearch('');
-          return true;
-        }
-      }
-    }
-
-    // 2) Standard parent matching
-    const parentMatch = products.find(p => p.barcode === searchTerm || p.sku.toLowerCase() === term);
-    if (parentMatch) {
-      if (parentMatch.hasVariants) {
-        setSelectedModalProduct(parentMatch);
-        setSearch('');
-        return true;
-      } else {
-        addToCart(parentMatch);
-        setSearch('');
-        return true;
-      }
-    }
-
-    return false;
+    const match = findScannedProduct(products, searchTerm);
+    if (!match) return false;
+    addToCart(match.product, match.variant);
+    setSearch('');
+    return true;
   };
 
   const subtotal = cart.reduce((acc, item) => acc + item.total, 0);
@@ -695,18 +671,10 @@ export function POSEngine() {
     }
   }, [successSale]);
 
-  const filteredProducts = products.filter(p => {
-    const matchesSearch = p.name.toLowerCase().includes(search.toLowerCase()) ||
-      p.barcode === search ||
-      p.sku.toLowerCase().includes(search.toLowerCase()) ||
-      (p.hasVariants && p.variants && p.variants.some(v => 
-        v.barcode === search || v.sku.toLowerCase().includes(search.toLowerCase()) || v.name.toLowerCase().includes(search.toLowerCase())
-      ));
-    
-    const matchesCategory = selectedCategory === 'all' || p.category === selectedCategory;
-    
-    return matchesSearch && matchesCategory;
-  });
+  const filteredProducts = useMemo(
+    () => filterPOSProducts(products, selectedCategory, search),
+    [products, selectedCategory, search]
+  );
 
   const getPriceRange = (p: Product, short = false) => {
     if (!p.variants || p.variants.length === 0) return formatCurrency(p.price, org?.currency);
